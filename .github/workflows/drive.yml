@@ -1,0 +1,36 @@
+# Breeds new drivers every night, and for everybody who opens an issue called "drive".
+# The pictures go to a branch of their own, `drive`, which only ever has one commit.
+name: drive
+on:
+  schedule: [{ cron: '17 3 * * *' }]
+  workflow_dispatch:
+  push: { branches: [main], paths: ['drive/**', '.github/workflows/drive.yml'] }
+  issues: { types: [opened] }
+permissions: { contents: write, issues: write }
+concurrency: { group: "drive-${{ github.event.issue.number || 'night' }}" }
+
+jobs:
+  drive:
+    if: github.event_name != 'issues' || startsWith(github.event.issue.title, 'drive')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+      OWNER: ${{ github.repository_owner }}
+      DRIVER: ${{ github.event.issue.user.login || github.repository_owner }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: node drive/run.mjs
+      - name: Put the pictures up
+        run: |
+          mkdir pictures && cp out/*.svg pictures/ && cd pictures
+          git init -q -b drive && git add .
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' commit -qm "Bred by $DRIVER"
+          git push -qf "https://x-access-token:$GITHUB_TOKEN@github.com/$GITHUB_REPOSITORY" drive
+      - name: Tell them how it went
+        if: github.event_name == 'issues'
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" --body-file out/reply.md
+          gh issue close "$ISSUE" --repo "$GITHUB_REPOSITORY"
